@@ -64,3 +64,42 @@ def test_hipotezler_cikti_verir():
     sonuc = hp.tumunu_sina(s, fz.SENARYOLAR["Deprem"], n_kosu=4)
     assert [r.kod for r in sonuc] == ["H1", "H2", "H3", "H4", "H5"]
     assert sonuc[0].destek and sonuc[2].destek
+
+
+def test_rastgele_enkaz_tekrarlanir_ve_sensoru_orter():
+    a, b = fz.enkaz_uret(17), fz.enkaz_uret(17)
+    assert a == b and a != fz.enkaz_uret(18) and fz.enkaz_uret(0) == fz.VARSAYILAN
+    assert fz.yuzey(0.0, 0.0, a) > 0.2
+
+
+def test_adaptif_rota_guvenilir_sureyi_artirir():
+    s, sen = fz.Sistem(), fz.SENARYOLAR["Deprem"]
+    yor = fz.yorunge(sen, 90, 0.25, 0, 20, 2.0, enkaz=fz.enkaz_uret(5))
+    temel = fz.ozet(fz.zaman_serisi(s, sen, yor), s)["guvenilir_yuzde"]
+    kilit = fz.ozet(fz.zaman_serisi(s, sen, fz.adaptif_yorunge(s, sen, yor)), s)["guvenilir_yuzde"]
+    assert kilit > temel
+
+
+def test_biot_savart_eksen_ustu_analitik():
+    s = fz.Sistem()
+    a, z = s.robot.yaricap, 0.2
+    b = fz.biot_savart(s, np.zeros(3), np.array([0, 0, 1.0]), np.array([[0, 0, z]]))[0]
+    ref = fz.MU0 * s.robot.tur * s.tx_akim * a**2 / (2 * (a * a + z * z) ** 1.5)
+    assert abs(b[2] / ref - 1) < 1e-3
+
+
+def test_alan_kesiti_ve_hacim():
+    s, sen = fz.Sistem(), fz.SENARYOLAR["Referans"]
+    k = fz.alan_kesiti(s, np.array([0.3, 0.1, 0.45]), np.array([0.0, 0.0, 1.0]), nx=40, nz=30)
+    assert k["B"].shape == (30, 40) and len(k["cizgiler"]) > 10
+    kon, snr, durum = fz.hacim_snr(s, sen, fz.eksen_normali(0), n=(9, 9, 8))
+    en_yakin = np.argmin(np.linalg.norm(kon[:, :2], axis=1) + kon[:, 2])
+    assert snr[en_yakin] == snr.max()
+
+
+def test_sinematik_html_veri_icerir():
+    import threejs
+    s, sen = fz.Sistem(), fz.SENARYOLAR["Sel"]
+    yor = fz.yorunge(sen, 30, 0.1, 0, 20, 2.0)
+    html = threejs.html_uret(s, sen, yor, fz.zaman_serisi(s, sen, yor), 2.0, kare=50)
+    assert "three.min.js" in html and '"senaryo":"Sel"' in html and "__VERI__" not in html

@@ -1,0 +1,4 @@
+# GIF ve MP4 dışa aktarma için (isteğe bağlı)
+kaleido>=0.2.1
+imageio>=2.34
+imageio-ffmpeg>=0.5

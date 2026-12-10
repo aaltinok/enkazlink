@@ -163,9 +163,50 @@ def eksen_normali(egim, yon=0.0):
 
 
 # ---------------------------------------------------------------- saha ve rota
-def yuzey(x, y, tepe=0.30, yayilim=0.38):
-    kaba = 0.025 * np.sin(9 * x + 1.3) * np.cos(7 * y) + 0.015 * np.sin(17 * (x + y))
-    return tepe * np.exp(-(x**2 + y**2) / (2 * yayilim**2)) + kaba * np.exp(-(x**2 + y**2) / 1.2)
+_TEPELER = ((-1.2, 0.9, 0.22, 0.35), (1.1, -0.8, 0.26, 0.40), (0.4, 1.5, 0.18, 0.30), (-1.5, -1.1, 0.20, 0.40),
+            (1.7, 1.2, 0.15, 0.30), (-0.3, -1.7, 0.17, 0.35), (1.6, -1.7, 0.20, 0.40))
+
+
+@dataclass(frozen=True)
+class Enkaz:
+    """Enkaz yüzeyinin tanımı: sensörü örten ana yığın, çevre tepeleri ve pürüz fazı."""
+    tohum: int = 0
+    tepe: float = 0.30
+    yayilim: float = 0.38
+    tepeler: tuple = _TEPELER
+    faz: tuple = (1.3, 0.0)
+
+
+VARSAYILAN = Enkaz()
+
+
+def enkaz_uret(tohum, alan=2.0):
+    """Tohum 0 varsayılan düzeni verir; diğer tohumlar rastgele ama tekrarlanabilir bir düzen üretir."""
+    if tohum == 0:
+        return VARSAYILAN
+    rng = np.random.default_rng(1000 + int(tohum))
+    tepeler = []
+    while len(tepeler) < int(4 + 2.5 * alan):
+        c = rng.uniform(-0.95 * alan, 0.95 * alan, 2)
+        if np.linalg.norm(c) > 0.9:
+            tepeler.append((float(c[0]), float(c[1]), float(rng.uniform(0.12, 0.30)), float(rng.uniform(0.25, 0.45))))
+    return Enkaz(int(tohum), float(rng.uniform(0.26, 0.34)), float(rng.uniform(0.34, 0.44)), tuple(tepeler),
+                 (float(rng.uniform(0, 6.28)), float(rng.uniform(0, 6.28))))
+
+
+def yuzey(x, y, e=VARSAYILAN):
+    """Enkaz yüzey yüksekliği (m)."""
+    kaba = 0.025 * np.sin(9 * x + e.faz[0]) * np.cos(7 * y + e.faz[1]) + 0.015 * np.sin(17 * (x + y) + e.faz[0])
+    z = e.tepe * np.exp(-(x**2 + y**2) / (2 * e.yayilim**2)) + kaba * np.exp(-(x**2 + y**2) / 6.0)
+    for cx, cy, h, sg in e.tepeler:
+        z = z + h * np.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * sg**2))
+    return z
+
+
+def yuzey_normali(x, y, e=VARSAYILAN, h=1e-3):
+    gx = (yuzey(x + h, y, e) - yuzey(x - h, y, e)) / (2 * h)
+    gy = (yuzey(x, y + h, e) - yuzey(x, y - h, e)) / (2 * h)
+    return np.stack([-gx, -gy, np.ones_like(gx)], axis=-1)
 
 
 def _ou(n, dt, tau, sigma, rng, carpan):
@@ -175,13 +216,15 @@ def _ou(n, dt, tau, sigma, rng, carpan):
     return z
 
 
-def yorunge(sen, sure=60.0, dt=0.1, tohum=0, sensor_egimi=20.0, aralik=0.07):
+def yorunge(sen, sure=60.0, dt=0.1, tohum=0, sensor_egimi=20.0, alan=2.0, aralik=0.07, enkaz=None):
     """Robotun enkaz yüzeyindeki rotası, yönelimi ve titreşimi."""
+    e = enkaz or VARSAYILAN
     rng = np.random.default_rng(tohum)
     n = int(sure / dt) + 1
     t = np.arange(n) * dt
-    nokta = np.array([[-0.75, -0.45], [-0.4, -0.2], [-0.12, 0.08], [0.0, 0.0],
-                      [0.15, -0.1], [0.4, 0.2], [0.75, 0.45]])
+    a = max(alan, 1.5)
+    nokta = np.array([[-0.9 * a, -0.55 * a], [-0.55 * a, -0.05 * a], [-0.75, -0.45], [-0.4, -0.2], [-0.12, 0.08],
+                      [0.0, 0.0], [0.15, -0.1], [0.4, 0.2], [0.75, 0.45], [0.55 * a, 0.25 * a], [0.9 * a, 0.6 * a]])
     ark = np.r_[0, np.cumsum(np.linalg.norm(np.diff(nokta, axis=0), axis=1))]
     s = (t / sure) ** 1.0
     s = 0.5 - 0.5 * np.cos(pi * s)
@@ -195,19 +238,17 @@ def yorunge(sen, sure=60.0, dt=0.1, tohum=0, sensor_egimi=20.0, aralik=0.07):
         carpan += 3.0 * np.exp(-((t - tb) ** 2) / (2 * 1.0**2))
 
     jx, jy, jz = (_ou(n, dt, 0.5, sen.konum_sapma, rng, carpan) for _ in range(3))
-    h = 1e-3
-    gx = (yuzey(xy[:, 0] + h, xy[:, 1]) - yuzey(xy[:, 0] - h, xy[:, 1])) / (2 * h)
-    gy = (yuzey(xy[:, 0], xy[:, 1] + h) - yuzey(xy[:, 0], xy[:, 1] - h)) / (2 * h)
-    yuz_n = np.stack([-gx, -gy, np.ones(n)], axis=1)
+    yuz_n = yuzey_normali(xy[:, 0], xy[:, 1], e)
     yuz_n += np.stack([np.radians(_ou(n, dt, 0.5, sen.aci_sapma, rng, carpan)) for _ in range(2)] + [np.zeros(n)], axis=1)
     normal = yuz_n / np.linalg.norm(yuz_n, axis=1, keepdims=True)
 
-    konum = np.stack([xy[:, 0] + jx, xy[:, 1] + jy, yuzey(xy[:, 0], xy[:, 1]) + aralik + jz], axis=1)
-    konum[:, 2] = np.maximum(konum[:, 2], yuzey(xy[:, 0], xy[:, 1]) + 0.03)
+    konum = np.stack([xy[:, 0] + jx, xy[:, 1] + jy, yuzey(xy[:, 0], xy[:, 1], e) + aralik + jz], axis=1)
+    konum[:, 2] = np.maximum(konum[:, 2], yuzey(xy[:, 0], xy[:, 1], e) + 0.03)
     yon = np.gradient(xy, axis=0)
     yon = np.c_[yon, np.zeros(n)]
     yon /= np.maximum(np.linalg.norm(yon, axis=1, keepdims=True), 1e-9)
-    return dict(t=t, konum=konum, normal=normal, yon=yon, normal_sensor=eksen_normali(sensor_egimi, 30.0))
+    return dict(t=t, konum=konum, normal=normal, yon=yon, normal_sensor=eksen_normali(sensor_egimi, 30.0), enkaz=e,
+                sarsinti=carpan)
 
 
 def zaman_serisi(sistem, sen, yor):
@@ -287,10 +328,10 @@ def senaryo_karsilastir(sistem, yor_fn, sensor_egimi=20.0):
     return satirlar
 
 
-def monte_carlo(sistem, sen, n_kosu=20, sure=60.0, sensor_egimi=20.0):
+def monte_carlo(sistem, sen, n_kosu=20, sure=60.0, sensor_egimi=20.0, alan=2.0, enkaz=None):
     yuzde, enerji = [], []
     for tohum in range(n_kosu):
-        ts = zaman_serisi(sistem, sen, yorunge(sen, sure, 0.25, tohum, sensor_egimi))
+        ts = zaman_serisi(sistem, sen, yorunge(sen, sure, 0.25, tohum, sensor_egimi, alan, enkaz=enkaz))
         o = ozet(ts, sistem)
         yuzde.append(o["guvenilir_yuzde"])
         enerji.append(o["enerji_mj"])
@@ -298,22 +339,99 @@ def monte_carlo(sistem, sen, n_kosu=20, sure=60.0, sensor_egimi=20.0):
 
 
 # ---------------------------------------------------------------- sinyale duyarlı rota
-def adaptif_yorunge(sistem, sen, yor, adim_kazanci=0.35):
-    """Bağlantı koptuğunda robot son güvenli konuma doğru geri çekilir."""
+def adaptif_yorunge(sistem, sen, yor, kazanc=0.9, dusus_db=1.0, bekleme=3):
+    """Tara, bağlantıyı bul, SNR düşmeye başlayınca en iyi noktaya kilitlen ve orada kal."""
     konum = yor["konum"].copy()
-    n = len(konum)
+    normal = yor["normal"].copy()
+    e = yor.get("enkaz", VARSAYILAN)
     xy0 = konum[:, :2].copy()
-    z_ofset = konum[:, 2] - yuzey(xy0[:, 0], xy0[:, 1])
+    birim = lambda v: v / np.linalg.norm(v, axis=-1, keepdims=True)
+    sapma = normal - birim(yuzey_normali(xy0[:, 0], xy0[:, 1], e))
+    z_ofset = konum[:, 2] - yuzey(xy0[:, 0], xy0[:, 1], e)
     ofset = np.zeros(2)
-    son_iyi = None
-    for i in range(n):
+    en_iyi_snr, en_iyi_xy, kotu, kilit, bulundu = -np.inf, None, 0, False, False
+    for i in range(len(konum)):
         x, y = xy0[i] + ofset
-        konum[i] = (x, y, yuzey(x, y) + z_ofset[i])
-        durum = baglanti(sistem, sen, konum[i:i + 1], yor["normal"][i:i + 1], yor["normal_sensor"])["durum"][0]
-        if durum == GUVENLI:
-            son_iyi = np.array([x, y])
-        elif son_iyi is not None:
-            ofset = ofset + adim_kazanci * (son_iyi - np.array([x, y]))
+        konum[i] = (x, y, yuzey(x, y, e) + z_ofset[i])
+        normal[i] = birim(birim(yuzey_normali(x, y, e)) + sapma[i])
+        b = baglanti(sistem, sen, konum[i:i + 1], normal[i:i + 1], yor["normal_sensor"])
+        snr = b["snr_db"][0]
+        bulundu = bulundu or b["durum"][0] == GUVENLI
+        if snr > en_iyi_snr:
+            en_iyi_snr, en_iyi_xy, kotu = snr, np.array([x, y]), 0
+        elif bulundu and snr < en_iyi_snr - dusus_db:
+            kotu += 1
+            kilit = kilit or kotu >= bekleme
+        if kilit:
+            ofset = ofset + kazanc * (en_iyi_xy - np.array([x, y]))
     yeni = dict(yor)
-    yeni["konum"] = konum
+    yeni["konum"], yeni["normal"] = konum, normal
     return yeni
+
+
+def guvenilirlik_haritasi(sistem, sen, normal_sensor, alan=2.0, n=41, aralik=0.07, enkaz=None):
+    """Robot enkaz yüzeyinde her noktaya konsa bağlantı durumu ne olur."""
+    g = np.linspace(-alan, alan, n)
+    X, Y = np.meshgrid(g, g)
+    e = enkaz or VARSAYILAN
+    Z = yuzey(X, Y, e)
+    nr = yuzey_normali(X, Y, e).reshape(-1, 3)
+    konum = np.stack([X.ravel(), Y.ravel(), (Z + aralik).ravel()], axis=1)
+    return X, Y, Z, baglanti(sistem, sen, konum, nr, normal_sensor)["durum"].reshape(X.shape)
+
+
+# ---------------------------------------------------------------- manyetik alan
+def biot_savart(sistem, merkez, normal, noktalar, ns=96):
+    """Robot bobininin (N·I akımlı halka) noktalardaki manyetik akı yoğunluğu (T), (P,3)."""
+    nokta, dl = _halka(np.asarray(merkez, float), np.asarray(normal, float), sistem.robot.yaricap, ns)
+    cikti = np.empty((len(noktalar), 3))
+    for i in range(0, len(noktalar), 256):
+        fark = noktalar[i:i + 256, None, :] - nokta[None]
+        uzak = np.maximum(np.linalg.norm(fark, axis=-1, keepdims=True), 1e-4)
+        cikti[i:i + 256] = np.sum(np.cross(dl[None], fark) / uzak**3, axis=1)
+    return MU0 * sistem.robot.tur * sistem.tx_akim / (4 * pi) * cikti
+
+
+def alan_kesiti(sistem, konum, normal, nx=96, nz=72, yaricap=0.55):
+    """Sensör ve robotu içeren düşey düzlemde |B| haritası ve alan çizgileri."""
+    konum = np.asarray(konum, float)
+    yatay = konum[:2] if np.linalg.norm(konum[:2]) > 1e-6 else np.array([1.0, 0.0])
+    u = np.array([*(yatay / np.linalg.norm(yatay)), 0.0])
+    ps = float(np.dot(konum, u))
+    s = np.linspace(min(0.0, ps) - yaricap, max(0.0, ps) + yaricap, nx)
+    z = np.linspace(-0.15, konum[2] + yaricap, nz)
+    S, Z = np.meshgrid(s, z)
+    nok = S.ravel()[:, None] * u + Z.ravel()[:, None] * np.array([0.0, 0.0, 1.0])
+    B = biot_savart(sistem, konum, normal, nok)
+    Bs, Bz = (B @ u).reshape(S.shape), B[:, 2].reshape(S.shape)
+    cizgiler = []
+    a = sistem.robot.yaricap
+    for faz in np.linspace(0, 2 * pi, 16, endpoint=False):
+        for r in (0.35, 0.7):
+            bas = konum + r * a * (np.cos(faz) * u + np.sin(faz) * np.array([0.0, 0.0, 1.0]))
+            for isaret in (1, -1):
+                p, yol = bas.copy(), [bas.copy()]
+                for _ in range(260):
+                    b = biot_savart(sistem, konum, normal, p[None], ns=48)[0]
+                    if np.linalg.norm(b) < 1e-12:
+                        break
+                    p = p + isaret * 0.012 * b / np.linalg.norm(b)
+                    ps2 = float(np.dot(p, u))
+                    if not (s[0] <= ps2 <= s[-1] and z[0] <= p[2] <= z[-1]):
+                        break
+                    yol.append(p.copy())
+                if len(yol) > 3:
+                    cizgiler.append(np.array([[float(np.dot(q, u)), q[2]] for q in yol]))
+    return dict(s=s, z=z, B=np.linalg.norm(np.stack([Bs, Bz], -1), axis=-1), u=u, cizgiler=cizgiler)
+
+
+def hacim_snr(sistem, sen, normal_sensor, yaricap=0.8, zmax=0.95, n=(25, 25, 22), robot_egimi=0.0):
+    """Sensör çevresindeki 3B uzayda robot bobini orada olsa SNR (dB) ve durum."""
+    gx = np.linspace(-yaricap, yaricap, n[0])
+    gy = np.linspace(-yaricap, yaricap, n[1])
+    gz = np.linspace(0.04, zmax, n[2])
+    X, Y, Z = np.meshgrid(gx, gy, gz, indexing="ij")
+    konum = np.stack([X.ravel(), Y.ravel(), Z.ravel()], axis=1)
+    nr = np.tile(eksen_normali(robot_egimi), (len(konum), 1))
+    b = baglanti(sistem, sen, konum, nr, normal_sensor)
+    return konum, b["snr_db"], b["durum"]
