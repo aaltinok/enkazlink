@@ -1,4 +1,4 @@
-"""Proje hipotezlerinin simülasyonla otomatik sınanması."""
+"""Hipotezlerin simülasyonla sınanması."""
 from dataclasses import dataclass, field, replace
 
 import numpy as np
@@ -33,7 +33,7 @@ def h1_kirilma(sis, sen):
     egim = np.polyfit(np.log(d[uzak]), np.log(m[uzak]), 1)[0]
     if d1 is None or d2 is None:
         return Sonuc("H1", "Eşik davranışı", "Güvenilirlik kademeli değil, dar bir uzaklık aralığında kaybolur.",
-                     "Güvenli→kopuk geçişi menzilin %25'inden dar", "Geçiş taranan aralıkta bulunamadı", False)
+                     "Güvenli ile kopuk arasındaki geçiş, menzilin %25'inden dar", "Geçiş taranan aralıkta bulunamadı", False)
     genislik = (d2 - d1) / d1
     return Sonuc("H1", "Eşik davranışı",
                  "Güvenilirlik kademeli değil, dar bir uzaklık aralığında kaybolur (M ∝ 1/d³).",
@@ -120,7 +120,7 @@ def h5_adaptif(sis, sen, n_kosu=10, sure=60.0, egim=20.0, alan=2.0, enkaz=None):
     return Sonuc("H5", "Kilitlenen rota",
                  "Sinyal gücü düşmeye başlayınca en iyi konuma kilitlenen robot, güvenilir bağlantı süresini artırır.",
                  f"{n_kosu} koşunun en az %80'inde iyileşme ve ortalama fark > 0",
-                 f"Güvenilir süre %{temel.mean():.1f} → %{adapt.mean():.1f} (ortalama +{fark.mean():.1f} puan); "
+                 f"Güvenilir süre %{temel.mean():.1f} değerinden %{adapt.mean():.1f} değerine çıktı (ortalama +{fark.mean():.1f} puan); "
                  f"koşuların %{iyi:.0f}'inde iyileşme. Bedeli: robot kilitlendikten sonra taramayı bırakıyor, kat edilen yol ortalama "
                  f"%{np.mean(yol):.0f} kısalıyor.",
                  bool(fark.mean() > 0 and iyi >= 80), dict(temel=temel, adapt=adapt, ornek=ornek),

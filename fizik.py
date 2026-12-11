@@ -1,9 +1,5 @@
-"""Enkaz altı kablosuz enerji ve veri bağlantısının fizik modeli.
-
-Robot bobini (Tx) enkaz yüzeyinde gezer, gömülü sensör bobini (Rx) sabittir.
-Tüm uzunluklar metre, açılar derece, frekans Hz, gerilim volt cinsindendir.
-"""
-from dataclasses import dataclass, replace
+"""Bobin çifti, bozulma ve bağlantı güvenilirliği hesapları (SI birimleri)."""
+from dataclasses import dataclass
 from math import erfc, pi
 
 import numpy as np
@@ -75,9 +71,6 @@ SENARYOLAR = {
     "Yangın": Senaryo("Yangın", 0.3, 0.02, 140.0, 0.010, 5.0, 2.5e-3, 1,
                       "Isınan bakır teller, ark ve elektrik şebekesi gürültüsü."),
 }
-
-
-# ---------------------------------------------------------------- bobin çifti
 def _baz(n):
     n = n / np.linalg.norm(n, axis=-1, keepdims=True)
     yardim = np.where(np.abs(n[..., :1]) > 0.9, [0.0, 1.0, 0.0], [1.0, 0.0, 0.0])
@@ -96,7 +89,6 @@ def _halka(merkez, normal, yaricap, ns):
 
 
 def karsilikli_induktans(sistem, konum, normal_robot, normal_sensor, parca=64):
-    """Neumann integrali ile |M| (H). konum: (P,3), normal_robot: (P,3)."""
     konum = np.atleast_2d(konum)
     normal_robot = np.atleast_2d(normal_robot)
     ns = sistem.ns
@@ -108,11 +100,7 @@ def karsilikli_induktans(sistem, konum, normal_robot, normal_sensor, parca=64):
         uzak = np.linalg.norm(p1[None, :, None, :] - p2[:, None, :, :], axis=-1)
         cikti[i:i + parca] = (nokta / uzak).sum(axis=(1, 2))
     return np.abs(MU0 * sistem.robot.tur * sistem.sensor.tur / (4 * pi) * cikti)
-
-
-# ---------------------------------------------------------------- bağlantı
 def baglanti(sistem, sen, konum, normal_robot, normal_sensor):
-    """Konum ve yönelim dizileri için k, verim, SNR, BER ve durum hesaplar."""
     konum = np.atleast_2d(konum)
     f, w = sistem.frekans, 2 * pi * sistem.frekans
     M = karsilikli_induktans(sistem, konum, normal_robot, normal_sensor)
@@ -146,7 +134,6 @@ def baglanti(sistem, sen, konum, normal_robot, normal_sensor):
 
 
 def snr_esigi_db(ber):
-    """Verilen BER'e karşılık gelen SNR (dB), ikili bölmeyle."""
     alt, ust = 0.0, 1e4
     for _ in range(80):
         orta = (alt + ust) / 2
@@ -160,46 +147,60 @@ def snr_esigi_db(ber):
 def eksen_normali(egim, yon=0.0):
     e, y = np.radians(egim), np.radians(yon)
     return np.array([np.sin(e) * np.cos(y), np.sin(e) * np.sin(y), np.cos(e)])
-
-
-# ---------------------------------------------------------------- saha ve rota
 _TEPELER = ((-1.2, 0.9, 0.22, 0.35), (1.1, -0.8, 0.26, 0.40), (0.4, 1.5, 0.18, 0.30), (-1.5, -1.1, 0.20, 0.40),
             (1.7, 1.2, 0.15, 0.30), (-0.3, -1.7, 0.17, 0.35), (1.6, -1.7, 0.20, 0.40))
 
 
 @dataclass(frozen=True)
 class Enkaz:
-    """Enkaz yüzeyinin tanımı: sensörü örten ana yığın, çevre tepeleri ve pürüz fazı."""
     tohum: int = 0
     tepe: float = 0.30
     yayilim: float = 0.38
     tepeler: tuple = _TEPELER
     faz: tuple = (1.3, 0.0)
+    cukurlar: tuple = ()
+    puruz: float = 1.0
+    yogunluk: float = 1.0
 
 
 VARSAYILAN = Enkaz()
 
 
-def enkaz_uret(tohum, alan=2.0):
-    """Tohum 0 varsayılan düzeni verir; diğer tohumlar rastgele ama tekrarlanabilir bir düzen üretir."""
-    if tohum == 0:
-        return VARSAYILAN
+def enkaz_uret(tohum, alan=2.0, tepe=0.30, yayilim=0.38, tepe_sayisi=None, tepe_olcek=1.0,
+               cukur_sayisi=0, cukur_derinlik=0.12, puruz=1.0, yogunluk=1.0):
     rng = np.random.default_rng(1000 + int(tohum))
-    tepeler = []
-    while len(tepeler) < int(4 + 2.5 * alan):
-        c = rng.uniform(-0.95 * alan, 0.95 * alan, 2)
-        if np.linalg.norm(c) > 0.9:
-            tepeler.append((float(c[0]), float(c[1]), float(rng.uniform(0.12, 0.30)), float(rng.uniform(0.25, 0.45))))
-    return Enkaz(int(tohum), float(rng.uniform(0.26, 0.34)), float(rng.uniform(0.34, 0.44)), tuple(tepeler),
-                 (float(rng.uniform(0, 6.28)), float(rng.uniform(0, 6.28))))
+    if tohum == 0:
+        tepeler, faz = list(_TEPELER), (1.3, 0.0)
+    else:
+        tepeler = []
+        while len(tepeler) < int(4 + 2.5 * alan):
+            c = rng.uniform(-0.95 * alan, 0.95 * alan, 2)
+            if np.linalg.norm(c) > 0.9:
+                tepeler.append((float(c[0]), float(c[1]), float(rng.uniform(0.12, 0.30)), float(rng.uniform(0.25, 0.45))))
+        faz = (float(rng.uniform(0, 6.28)), float(rng.uniform(0, 6.28)))
+    if tepe_sayisi is not None:
+        tepeler = tepeler[:tepe_sayisi]
+        ek = np.random.default_rng(3000 + int(tohum))
+        while len(tepeler) < tepe_sayisi:
+            c = ek.uniform(-0.95 * alan, 0.95 * alan, 2)
+            if np.linalg.norm(c) > 0.9:
+                tepeler.append((float(c[0]), float(c[1]), float(ek.uniform(0.12, 0.30)), float(ek.uniform(0.25, 0.45))))
+    tepeler = tuple((cx, cy, h * tepe_olcek, sg) for cx, cy, h, sg in tepeler)
+    cukurlar, cr = [], np.random.default_rng(2000 + int(tohum))
+    while len(cukurlar) < cukur_sayisi:
+        c = cr.uniform(-0.9 * alan, 0.9 * alan, 2)
+        if np.linalg.norm(c) > 0.6:
+            cukurlar.append((float(c[0]), float(c[1]), float(cukur_derinlik * cr.uniform(0.6, 1.0)), float(cr.uniform(0.2, 0.35))))
+    return Enkaz(int(tohum), float(tepe), float(yayilim), tepeler, faz, tuple(cukurlar), float(puruz), float(yogunluk))
 
 
 def yuzey(x, y, e=VARSAYILAN):
-    """Enkaz yüzey yüksekliği (m)."""
-    kaba = 0.025 * np.sin(9 * x + e.faz[0]) * np.cos(7 * y + e.faz[1]) + 0.015 * np.sin(17 * (x + y) + e.faz[0])
+    kaba = e.puruz * (0.025 * np.sin(9 * x + e.faz[0]) * np.cos(7 * y + e.faz[1]) + 0.015 * np.sin(17 * (x + y) + e.faz[0]))
     z = e.tepe * np.exp(-(x**2 + y**2) / (2 * e.yayilim**2)) + kaba * np.exp(-(x**2 + y**2) / 6.0)
     for cx, cy, h, sg in e.tepeler:
         z = z + h * np.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * sg**2))
+    for cx, cy, d, sg in e.cukurlar:
+        z = z - d * np.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * sg**2))
     return z
 
 
@@ -217,7 +218,6 @@ def _ou(n, dt, tau, sigma, rng, carpan):
 
 
 def yorunge(sen, sure=60.0, dt=0.1, tohum=0, sensor_egimi=20.0, alan=2.0, aralik=0.07, enkaz=None):
-    """Robotun enkaz yüzeyindeki rotası, yönelimi ve titreşimi."""
     e = enkaz or VARSAYILAN
     rng = np.random.default_rng(tohum)
     n = int(sure / dt) + 1
@@ -279,11 +279,7 @@ def ozet(ts, sistem):
         enerji_mj=float(np.sum(ts["p"]) * dt * 1e3),
         min_snr_db=float(ts["snr_db"].min()),
     )
-
-
-# ---------------------------------------------------------------- taramalar
 def eksenel_tarama(sistem, sen, mesafe, egim=0.0, kayma=0.0, normal_sensor=None):
-    """Sensörün ekseni boyunca uzaklaşma; egim sensöre göre robot eğimi, kayma yanal ofset."""
     mesafe = np.asarray(mesafe, float)
     ns_ = eksen_normali(0.0) if normal_sensor is None else normal_sensor
     konum = np.stack([kayma + 0 * mesafe, 0 * mesafe, mesafe], axis=1)
@@ -292,7 +288,6 @@ def eksenel_tarama(sistem, sen, mesafe, egim=0.0, kayma=0.0, normal_sensor=None)
 
 
 def menzil(sistem, sen, egim=0.0, kayma=0.0, d_max=1.2, adim=150):
-    """Güvenli durumun görüldüğü en büyük eksen uzaklığı (m); hiç yoksa 0."""
     d = np.linspace(0.03, d_max, adim)
     s = eksenel_tarama(sistem, sen, d, egim, kayma)
     iyi = np.flatnonzero(s["durum"] == GUVENLI)
@@ -300,7 +295,6 @@ def menzil(sistem, sen, egim=0.0, kayma=0.0, d_max=1.2, adim=150):
 
 
 def harita(sistem, sen, eksen, n=32, d_max=1.0):
-    """Mesafe–açı veya mesafe–kayma düzleminde durum, BER ve verim matrisi."""
     d = np.linspace(0.04, d_max, n)
     y = np.linspace(0, 90, n) if eksen == "aci" else np.linspace(0, 0.5, n)
     D, Y = np.meshgrid(d, y)
@@ -336,11 +330,7 @@ def monte_carlo(sistem, sen, n_kosu=20, sure=60.0, sensor_egimi=20.0, alan=2.0, 
         yuzde.append(o["guvenilir_yuzde"])
         enerji.append(o["enerji_mj"])
     return np.array(yuzde), np.array(enerji)
-
-
-# ---------------------------------------------------------------- sinyale duyarlı rota
 def adaptif_yorunge(sistem, sen, yor, kazanc=0.9, dusus_db=1.0, bekleme=3):
-    """Tara, bağlantıyı bul, SNR düşmeye başlayınca en iyi noktaya kilitlen ve orada kal."""
     konum = yor["konum"].copy()
     normal = yor["normal"].copy()
     e = yor.get("enkaz", VARSAYILAN)
@@ -370,7 +360,6 @@ def adaptif_yorunge(sistem, sen, yor, kazanc=0.9, dusus_db=1.0, bekleme=3):
 
 
 def guvenilirlik_haritasi(sistem, sen, normal_sensor, alan=2.0, n=41, aralik=0.07, enkaz=None):
-    """Robot enkaz yüzeyinde her noktaya konsa bağlantı durumu ne olur."""
     g = np.linspace(-alan, alan, n)
     X, Y = np.meshgrid(g, g)
     e = enkaz or VARSAYILAN
@@ -378,11 +367,7 @@ def guvenilirlik_haritasi(sistem, sen, normal_sensor, alan=2.0, n=41, aralik=0.0
     nr = yuzey_normali(X, Y, e).reshape(-1, 3)
     konum = np.stack([X.ravel(), Y.ravel(), (Z + aralik).ravel()], axis=1)
     return X, Y, Z, baglanti(sistem, sen, konum, nr, normal_sensor)["durum"].reshape(X.shape)
-
-
-# ---------------------------------------------------------------- manyetik alan
 def biot_savart(sistem, merkez, normal, noktalar, ns=96):
-    """Robot bobininin (N·I akımlı halka) noktalardaki manyetik akı yoğunluğu (T), (P,3)."""
     nokta, dl = _halka(np.asarray(merkez, float), np.asarray(normal, float), sistem.robot.yaricap, ns)
     cikti = np.empty((len(noktalar), 3))
     for i in range(0, len(noktalar), 256):
@@ -393,7 +378,6 @@ def biot_savart(sistem, merkez, normal, noktalar, ns=96):
 
 
 def alan_kesiti(sistem, konum, normal, nx=96, nz=72, yaricap=0.55):
-    """Sensör ve robotu içeren düşey düzlemde |B| haritası ve alan çizgileri."""
     konum = np.asarray(konum, float)
     yatay = konum[:2] if np.linalg.norm(konum[:2]) > 1e-6 else np.array([1.0, 0.0])
     u = np.array([*(yatay / np.linalg.norm(yatay)), 0.0])
@@ -426,7 +410,6 @@ def alan_kesiti(sistem, konum, normal, nx=96, nz=72, yaricap=0.55):
 
 
 def hacim_snr(sistem, sen, normal_sensor, yaricap=0.8, zmax=0.95, n=(25, 25, 22), robot_egimi=0.0):
-    """Sensör çevresindeki 3B uzayda robot bobini orada olsa SNR (dB) ve durum."""
     gx = np.linspace(-yaricap, yaricap, n[0])
     gy = np.linspace(-yaricap, yaricap, n[1])
     gz = np.linspace(0.04, zmax, n[2])

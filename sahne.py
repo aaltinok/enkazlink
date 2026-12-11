@@ -1,4 +1,4 @@
-"""Plotly ile 3B enkaz sahnesi ve robot animasyonu."""
+"""Plotly ile 3B enkaz sahnesi ve animasyonları."""
 import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -46,20 +46,68 @@ def _kutu(merkez, e1, e2, n, boyut):
     return merkez + k[:, :1] * sx * e1 + k[:, 1:2] * sy * e2 + k[:, 2:] * sz * n
 
 
+def _prizma(profil, y0, y1, c, e1, e2, n):
+    k = len(profil)
+    alt = [c + px * e1 + py * n + y0 * e2 for px, py in profil]
+    ust = [c + px * e1 + py * n + y1 * e2 for px, py in profil]
+    yuz = []
+    for i in range(k):
+        j = (i + 1) % k
+        yuz += [[i, j, k + j], [i, k + j, k + i]]
+    for i in range(1, k - 1):
+        yuz += [[0, i + 1, i], [k, k + i, k + i + 1]]
+    return alt + ust, yuz
+
+
+def _stadyum(boy, r, k=12):
+    on = [(boy / 2 - r + r * np.cos(t), r * np.sin(t)) for t in np.linspace(-np.pi / 2, np.pi / 2, k)]
+    arka = [(-boy / 2 + r + r * np.cos(t), r * np.sin(t)) for t in np.linspace(np.pi / 2, 3 * np.pi / 2, k)]
+    return on + arka
+
+
+def _daire(r, k=16):
+    return [(r * np.cos(t), r * np.sin(t)) for t in np.linspace(0, 2 * np.pi, k, endpoint=False)]
+
+
+PALET_BOY, PALET_R, PALET_Y = 0.30, 0.034, 0.036
+SARI, KOYU, GRI, SIYAH = [230, 180, 34], [44, 49, 54], [154, 164, 173], [28, 31, 35]
+
+
+def _robot_yapi(p, e1, e2, n):
+    v, f, c = [], [], []
+
+    def ekle(vv, ff, renk):
+        f.extend((np.asarray(ff) + len(v)).tolist())
+        v.extend(vv)
+        c.extend([renk] * len(vv))
+
+    def kutu(merkez, boyut, renk):
+        ekle(_kutu(merkez, e1, e2, n, boyut), _KUTU_YUZ, renk)
+
+    kutu(p + n * 0.10, (0.26, 0.15, 0.06), SARI)
+    kutu(p + n * 0.158, (0.10, 0.08, 0.05), GRI)
+    for taraf in (-1, 1):
+        y = taraf * 0.105
+        ekle(*_prizma(_stadyum(PALET_BOY, PALET_R), y - 0.025, y + 0.025, p + n * PALET_Y, e1, e2, n), KOYU)
+        dis = (y - 0.029, y + 0.029)
+        for x, r in ((-0.09, 0.8), (-0.03, 0.8), (0.03, 0.8), (0.09, 0.8),
+                     (-PALET_BOY / 2 + PALET_R, 0.95), (PALET_BOY / 2 - PALET_R, 0.95)):
+            ekle(*_prizma(_daire(PALET_R * r), dis[0], dis[1], p + n * PALET_Y + x * e1, e1, e2, n), GRI)
+        for x in np.linspace(-0.08, 0.08, 9):
+            for yon in (-1, 1):
+                kutu(p + n * (PALET_Y + yon * (PALET_R + 0.003)) + x * e1 + y * e2, (0.012, 0.052, 0.008), SIYAH)
+    return np.array(v), np.array(f), np.array(c)
+
+
 def _robot_govde(p, n, yon):
     h = yon - np.dot(yon, n) * n
     if np.linalg.norm(h) < 1e-6:
         h = np.array([1.0, 0.0, 0.0]) - n[0] * n
     e1 = h / np.linalg.norm(h)
-    e2 = np.cross(n, e1)
-    govde = _kutu(p + n * 0.075, e1, e2, n, (0.26, 0.16, 0.07))
-    palet = [_kutu(p + n * 0.035 + e2 * s * 0.105, e1, e2, n, (0.30, 0.05, 0.07)) for s in (-1, 1)]
-    kule = _kutu(p + n * 0.135, e1, e2, n, (0.10, 0.08, 0.05))
-    return np.vstack([govde, *palet, kule])
+    return _robot_yapi(p, e1, np.cross(n, e1), n)[0]
 
 
-_GOVDE_YUZ = np.vstack([_KUTU_YUZ + 8 * i for i in range(4)])
-_GOVDE_RENK = np.array([[230, 180, 34]] * 8 + [[44, 49, 54]] * 16 + [[154, 164, 173]] * 8)
+_, _GOVDE_YUZ, _GOVDE_RENK = _robot_yapi(np.zeros(3), np.array([1.0, 0, 0]), np.array([0, 1.0, 0]), np.array([0, 0, 1.0]))
 
 
 def _alan_cizgileri(p, n, a, aci=6, ls=(0.55, 1.0, 1.6)):
@@ -148,7 +196,6 @@ def _halkalar(faz, e, merkez_z=0.012, r_max=0.38, ad=3):
 
 
 def _oynatici(t, idx):
-    """Oynat/Durdur düğmeleri ve zaman kaydırıcısı."""
     return dict(
         updatemenus=[dict(type="buttons", direction="left", x=0.0, y=0.0, yanchor="top", pad=dict(t=12),
                           bgcolor="#2c3136", font=dict(color="#f2efe8"),
@@ -205,7 +252,6 @@ def _kamera_ayar(kamera, n_, kare, merkez, alan, zr, az, gurultu=0.0, rng=None):
 
 
 def _efekt(sen, alan, e, seed=3):
-    """Senaryoya özel hareketli efekt: (n_, robot konumu, sarsıntı) -> iz. Efekti olmayan senaryoda None."""
     rng = np.random.default_rng(seed)
     if sen.ad == "Sel":
         gx = np.linspace(-alan, alan, 36)
@@ -285,7 +331,7 @@ def sahne_figuru(sistem, sen, yor, ts, kalite="Dengeli", alan=2.0, kapsama=None,
                  lighting=dict(ambient=0.5, diffuse=0.8, specular=0.15, roughness=0.9), lightposition=ISIK)
     if k["kontur"]:
         zemin["contours"] = dict(z=dict(show=True, usecolormap=False, color="#2e2a25", width=1,
-                                        start=0.03, end=0.36, size=0.03))
+                                        start=0.03, end=round(float(Z.max()), 2), size=0.03))
     ekle(go.Surface(**zemin), "zemin")
     if kapsama is not None:
         Xc, Yc, Zc, Dc = kapsama
@@ -296,9 +342,9 @@ def sahne_figuru(sistem, sen, yor, ts, kalite="Dengeli", alan=2.0, kapsama=None,
     if kabuk is not None:
         for j, iz in enumerate(_kabuk_izleri(kabuk, esik_g, esik_r)):
             ekle(iz, f"kabuk{j}")
-    ekle(_enkaz_parcalari(rng, int(14 * alan_k * k["enkaz"]), alan, e), "enkaz")
+    ekle(_enkaz_parcalari(rng, int(14 * alan_k * k["enkaz"] * e.yogunluk), alan, e), "enkaz")
     if sen.metal > 0:
-        kiris = _metal_kirisler(rng, int(16 * sen.metal * alan_k * k["enkaz"]), alan, e)
+        kiris = _metal_kirisler(rng, int(16 * sen.metal * alan_k * k["enkaz"] * e.yogunluk), alan, e)
         if kiris is not None:
             ekle(kiris, "kiris_metal")
         ekle(_donatilar(rng, int(60 * sen.metal * alan_k), alan, e), "donati")
@@ -360,7 +406,8 @@ def sahne_figuru(sistem, sen, yor, ts, kalite="Dengeli", alan=2.0, kapsama=None,
                         f"<span style='color:{RENK[0]}'>●</span> Güvenli  <span style='color:{RENK[1]}'>●</span> Riskli  "
                         f"<span style='color:{RENK[2]}'>●</span> Kopuk"))
     temel = list(fig.layout.annotations) + [lejant]
-    zr, az = (-0.25, 0.75), 0.35
+    zr = (-0.25, max(0.75, float(Z.max()) + 0.45))
+    az = 0.35 * (zr[1] - zr[0])
     merkezler = np.stack([np.convolve(np.pad(konum[idx, c], 3, mode="edge"), np.ones(7) / 7, "valid") for c in range(3)], axis=1)
 
     rng_kam = np.random.default_rng(11)
@@ -403,7 +450,7 @@ def sahne_figuru(sistem, sen, yor, ts, kalite="Dengeli", alan=2.0, kapsama=None,
         scene=dict(xaxis=eksen, yaxis=eksen, zaxis=dict(visible=False, range=list(zr)),
                    aspectmode="manual", aspectratio=dict(x=1, y=1, z=az), bgcolor="#14171a", camera=kam0,
                    annotations=[etiket(0, 0, 0, "Gömülü sensör", -60, 55),
-                                etiket(0.05, 0.05, 0.34, "Enkaz yığını", 55, -45)]),
+                                etiket(0.05, 0.05, float(fz.yuzey(0.05, 0.05, e)) + 0.04, "Enkaz yığını", 55, -45)]),
         **_oynatici(t, idx))
     fig.update_xaxes(gridcolor="#2a2e33", zeroline=False, title_text="Zaman (s)", row=2, col=2)
     fig.update_xaxes(gridcolor="#2a2e33", zeroline=False, row=1, col=2)
@@ -413,7 +460,6 @@ def sahne_figuru(sistem, sen, yor, ts, kalite="Dengeli", alan=2.0, kapsama=None,
 
 
 def karsilastirma_figuru(sistem, sen_a, yor_a, ts_a, sen_b, yor_b, ts_b, alan=2.0, kare=90, kamera="Genel görünüm"):
-    """İki senaryoyu aynı rota ve aynı enkaz üzerinde yan yana, eş zamanlı oynatır."""
     e = yor_a.get("enkaz", fz.VARSAYILAN)
     t = yor_a["t"]
     idx = np.linspace(0, len(t) - 1, kare).astype(int)
@@ -426,7 +472,8 @@ def karsilastirma_figuru(sistem, sen_a, yor_a, ts_a, sen_b, yor_b, ts_b, alan=2.
     ya, yb, yc = _torus_yuzler(nu, nv)
     kenar = dict(color="#f2efe8", width=2)
     snr = [np.clip(x["snr_db"], -30, None) for x in (ts_a, ts_b)]
-    zr, az = (-0.25, 0.75), 0.35
+    zr = (-0.25, max(0.75, float(Z.max()) + 0.45))
+    az = 0.35 * (zr[1] - zr[0])
 
     fig = make_subplots(
         rows=2, cols=2, row_heights=[0.74, 0.26], horizontal_spacing=0.02, vertical_spacing=0.1,
@@ -444,7 +491,7 @@ def karsilastirma_figuru(sistem, sen_a, yor_a, ts_a, sen_b, yor_b, ts_b, alan=2.
         ekle(go.Surface(x=X, y=Y, z=Z, opacity=0.62, showscale=False, hoverinfo="skip",
                         colorscale=[[0, "#3b362f"], [0.5, "#6b6258"], [1, "#a39887"]],
                         lighting=dict(ambient=0.5, diffuse=0.8, specular=0.15, roughness=0.9), lightposition=ISIK), 1, kol)
-        ekle(_enkaz_parcalari(rng, int(14 * alan**2 / 1.5 * 0.8), alan, e), 1, kol)
+        ekle(_enkaz_parcalari(rng, int(14 * alan**2 / 1.5 * 0.8 * e.yogunluk), alan, e), 1, kol)
         if sen.metal > 0:
             kir = _metal_kirisler(rng, int(16 * sen.metal * alan**2 / 1.5), alan, e)
             if kir is not None:

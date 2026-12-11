@@ -1,4 +1,3 @@
-"""Enkaz Link: afet koşullarında temassız enerji ve veri bağlantısı simülatörü."""
 import random
 from dataclasses import replace
 
@@ -15,7 +14,7 @@ from alan_gorsel import hacim_figuru, kesit_figuru
 from gorsel import gostergeler, hipotez_grafikleri
 from sahne import KALITE, KAMERALAR, RENK, karsilastirma_figuru, sahne_figuru
 
-st.set_page_config(page_title="Enkaz Link", page_icon="🧲", layout="wide")
+st.set_page_config(page_title="Enkaz Link", layout="wide")
 st.markdown("""
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500&family=Barlow+Condensed:wght@600;700&display=swap');
@@ -41,14 +40,18 @@ GRAF = dict(paper_bgcolor="#14171a", plot_bgcolor="#1a1d21", font=dict(color="#c
 DURUM_RENK = [[0, RENK[0]], [0.33, RENK[0]], [0.34, RENK[1]], [0.66, RENK[1]], [0.67, RENK[2]], [1, RENK[2]]]
 
 
+def enkaz_kur(k, alan):
+    return fz.enkaz_uret(k[0], alan, *k[1:])
+
+
 def sistem_kur(ra, rn, sa, sn, f_khz, akim):
     return fz.Sistem(fz.Bobin(ra / 100, rn), fz.Bobin(sa / 100, sn), f_khz * 1e3, akim)
 
 
 @st.cache_data(show_spinner="Simülasyon hesaplanıyor…")
-def calistir(sen, sis_arg, tohum, sure, egim, alan, enkaz_tohum):
+def calistir(sen, sis_arg, tohum, sure, egim, alan, enkaz_k):
     sis = sistem_kur(*sis_arg)
-    yor = fz.yorunge(sen, sure, 0.1, tohum, egim, alan, enkaz=fz.enkaz_uret(enkaz_tohum, alan))
+    yor = fz.yorunge(sen, sure, 0.1, tohum, egim, alan, enkaz=enkaz_kur(enkaz_k, alan))
     ts = fz.zaman_serisi(sis, sen, yor)
     return yor, ts, fz.ozet(ts, sis)
 
@@ -59,9 +62,9 @@ def hacim_hesapla(sen, sis_arg, egim, robot_egimi):
 
 
 @st.cache_data(show_spinner="Sahne hazırlanıyor…")
-def sahne_ciz(sen, sis_arg, tohum, sure, egim, alan, enkaz_tohum, kalite, kapsama_ac, kamera, kabuk_ac, efekt_ac):
+def sahne_ciz(sen, sis_arg, tohum, sure, egim, alan, enkaz_k, kalite, kapsama_ac, kamera, kabuk_ac, efekt_ac):
     sis = sistem_kur(*sis_arg)
-    yor, ts, _ = calistir(sen, sis_arg, tohum, sure, egim, alan, enkaz_tohum)
+    yor, ts, _ = calistir(sen, sis_arg, tohum, sure, egim, alan, enkaz_k)
     n = KALITE[kalite]["kapsama"]
     kap = fz.guvenilirlik_haritasi(sis, sen, yor["normal_sensor"], alan, n, enkaz=yor["enkaz"]) if kapsama_ac and n else None
     kabuk = hacim_hesapla(sen, sis_arg, egim, 0.0)[:2] if kabuk_ac else None
@@ -69,39 +72,39 @@ def sahne_ciz(sen, sis_arg, tohum, sure, egim, alan, enkaz_tohum, kalite, kapsam
 
 
 @st.cache_data(show_spinner="Karşılaştırmalı animasyon hazırlanıyor…")
-def karsilastirma_ciz(sen_a, sen_b, sis_arg, tohum, sure, egim, alan, enkaz_tohum, kamera):
+def karsilastirma_ciz(sen_a, sen_b, sis_arg, tohum, sure, egim, alan, enkaz_k, kamera):
     sis = sistem_kur(*sis_arg)
-    e = fz.enkaz_uret(enkaz_tohum, alan)
+    e = enkaz_kur(enkaz_k, alan)
     yor_a, yor_b = (fz.yorunge(x, sure, 0.1, tohum, egim, alan, enkaz=e) for x in (sen_a, sen_b))
     return karsilastirma_figuru(sis, sen_a, yor_a, fz.zaman_serisi(sis, sen_a, yor_a),
                                 sen_b, yor_b, fz.zaman_serisi(sis, sen_b, yor_b), alan, kamera=kamera)
 
 
 @st.cache_data(show_spinner="Sinematik sahne hazırlanıyor…")
-def sinematik_html(sen, sis_arg, tohum, sure, egim, alan, enkaz_tohum, kapsama_ac):
+def sinematik_html(sen, sis_arg, tohum, sure, egim, alan, enkaz_k, kapsama_ac):
     sis = sistem_kur(*sis_arg)
-    yor, ts, _ = calistir(sen, sis_arg, tohum, sure, egim, alan, enkaz_tohum)
+    yor, ts, _ = calistir(sen, sis_arg, tohum, sure, egim, alan, enkaz_k)
     kap = fz.guvenilirlik_haritasi(sis, sen, yor["normal_sensor"], alan, 41, enkaz=yor["enkaz"]) if kapsama_ac else None
     return threejs.html_uret(sis, sen, yor, ts, alan, kap)
 
 
 @st.cache_data(show_spinner="Alan kesiti hesaplanıyor…")
-def kesit_hesapla(sen, sis_arg, tohum, sure, egim, alan, enkaz_tohum, i):
+def kesit_hesapla(sen, sis_arg, tohum, sure, egim, alan, enkaz_k, i):
     sis = sistem_kur(*sis_arg)
-    yor, ts, _ = calistir(sen, sis_arg, tohum, sure, egim, alan, enkaz_tohum)
+    yor, ts, _ = calistir(sen, sis_arg, tohum, sure, egim, alan, enkaz_k)
     return fz.alan_kesiti(sis, yor["konum"][i], yor["normal"][i])
 
 
 @st.cache_data(show_spinner="Senaryolar karşılaştırılıyor…")
-def karsilastir(sis_arg, tohum, sure, egim, alan, enkaz_tohum):
+def karsilastir(sis_arg, tohum, sure, egim, alan, enkaz_k):
     sis = sistem_kur(*sis_arg)
-    e = fz.enkaz_uret(enkaz_tohum, alan)
+    e = enkaz_kur(enkaz_k, alan)
     return fz.senaryo_karsilastir(sis, lambda s: fz.yorunge(s, sure, 0.1, tohum, egim, alan, enkaz=e))
 
 
 @st.cache_data(show_spinner="Monte Carlo koşuluyor…")
-def mc(sen, sis_arg, n, sure, egim, alan, enkaz_tohum):
-    return fz.monte_carlo(sistem_kur(*sis_arg), sen, n, sure, egim, alan, fz.enkaz_uret(enkaz_tohum, alan))
+def mc(sen, sis_arg, n, sure, egim, alan, enkaz_k):
+    return fz.monte_carlo(sistem_kur(*sis_arg), sen, n, sure, egim, alan, enkaz_kur(enkaz_k, alan))
 
 
 @st.cache_data(show_spinner="Harita hesaplanıyor…")
@@ -110,8 +113,8 @@ def harita(sen, sis_arg, eksen):
 
 
 @st.cache_data(show_spinner="Hipotezler sınanıyor…")
-def hipotezler(sen, sis_arg, n, sure, egim, alan, enkaz_tohum):
-    return hp.tumunu_sina(sistem_kur(*sis_arg), sen, n, sure, egim, alan, fz.enkaz_uret(enkaz_tohum, alan))
+def hipotezler(sen, sis_arg, n, sure, egim, alan, enkaz_k):
+    return hp.tumunu_sina(sistem_kur(*sis_arg), sen, n, sure, egim, alan, enkaz_kur(enkaz_k, alan))
 
 
 def kesinti_bantlari(fig, t, durum):
@@ -119,14 +122,12 @@ def kesinti_bantlari(fig, t, durum):
     sinirlar = np.r_[0, degisim, len(t) - 1]
     for a, b in zip(sinirlar[:-1], sinirlar[1:]):
         fig.add_vrect(x0=t[a], x1=t[b], fillcolor=RENK[int(durum[a])], opacity=0.10, line_width=0, row="all", col=1)
-
-
-# ------------------------------------------------------------------ kenar çubuğu
 st.title("Enkaz Link")
 st.markdown("<p class='alt'>Enkaz altındaki bir sensörle arama robotu arasındaki temassız bağlantının, "
             "afet koşullarında hangi noktaya kadar güvenilir kaldığının fizik tabanlı simülasyonu.</p>",
             unsafe_allow_html=True)
 
+VARSAYILAN_ENKAZ = (0, 0.30, 0.38, 7, 1.0, 0, 0.12, 1.0, 1.0)
 SEVIYE = {"Yok": 0.0, "Düşük": 0.2, "Orta": 0.4, "Yüksek": 0.7, "Çok yüksek": 1.0}
 st.session_state.setdefault("enkaz_tohum", 0)
 
@@ -135,10 +136,27 @@ with st.sidebar:
     ad = st.selectbox("Senaryo", list(fz.SENARYOLAR), index=1)
     taban = fz.SENARYOLAR[ad]
     st.caption(taban.aciklama)
-    seviye = st.select_slider("Metal kirlilik seviyesi", list(SEVIYE), key=f"ms{ad}",
-                              value=min(SEVIYE, key=lambda k: abs(SEVIYE[k] - taban.metal)))
-    metal = SEVIYE[seviye]
-    st.caption(f"Etki: Q × {1 / (1 + 3 * metal):.2f}, kuplaj × {1 - 0.35 * metal:.2f}. Sahnedeki donatı ve kiriş sayısı da buna göre artar.")
+    with st.expander("Enkaz haritası ve metal", expanded=False):
+        alan = st.slider("Alan yarı genişliği (m)", 1.5, 4.0, 2.0, 0.5, key="e_alan")
+        seviye = st.select_slider("Metal kirlilik seviyesi", list(SEVIYE), key=f"ms{ad}",
+                                  value=min(SEVIYE, key=lambda k: abs(SEVIYE[k] - taban.metal)))
+        metal = SEVIYE[seviye]
+        st.caption(f"Q × {1 / (1 + 3 * metal):.2f}, kuplaj × {1 - 0.35 * metal:.2f}. Donatı ve kiriş sayısı da buna göre artar.")
+        e_tepe = st.slider("Ana yığın yüksekliği (m)", 0.05, 0.60, 0.30, 0.01, key="e_tepe")
+        e_yayilim = st.slider("Ana yığın genişliği (m)", 0.20, 0.80, 0.38, 0.02, key="e_yayilim")
+        e_tsayi = st.slider("Çevre tepesi sayısı", 0, 14, 7, key="e_tsayi")
+        e_tolcek = st.slider("Çevre tepesi yüksekliği (×)", 0.3, 2.0, 1.0, 0.1, key="e_tolcek")
+        e_csayi = st.slider("Çukur sayısı", 0, 10, 0, key="e_csayi")
+        e_cderin = st.slider("Çukur derinliği (m)", 0.03, 0.30, 0.12, 0.01, key="e_cderin")
+        e_puruz = st.slider("Yüzey pürüzü (×)", 0.0, 3.0, 1.0, 0.1, key="e_puruz")
+        e_yogun = st.slider("Parça yoğunluğu (×)", 0.2, 2.5, 1.0, 0.1, key="e_yogun")
+        k1, k2 = st.columns([3, 2])
+        k1.number_input("Enkaz düzeni (tohum)", 0, 99999, key="enkaz_tohum", help="0 varsayılan düzendir.")
+        k2.button("Rastgele", use_container_width=True, help="Yeni bir enkaz düzeni üretir.",
+                  on_click=lambda: st.session_state.update(enkaz_tohum=random.randint(1, 99999)))
+        st.button("Varsayılana dön", use_container_width=True, on_click=lambda: st.session_state.update(
+            enkaz_tohum=0, e_alan=2.0, e_tepe=0.30, e_yayilim=0.38, e_tsayi=7, e_tolcek=1.0, e_csayi=0,
+            e_cderin=0.12, e_puruz=1.0, e_yogun=1.0))
     with st.expander("Diğer bozulma faktörleri", expanded=False):
         sigma = st.slider("Ortam iletkenliği (S/m)", 0.0, 2.0, taban.iletkenlik, 0.01, key=f"s{ad}")
         sic = st.slider("Sıcaklık (°C)", -10, 250, int(taban.sicaklik), key=f"t{ad}")
@@ -148,13 +166,6 @@ with st.sidebar:
         artci = st.slider("Artçı sarsıntı sayısı", 0, 5, taban.artci, key=f"r{ad}")
     sen = replace(taban, metal=metal, iletkenlik=sigma, sicaklik=float(sic), konum_sapma=kons / 100,
                   aci_sapma=acis, emi=emi / 1e3, artci=artci)
-
-    st.header("Enkaz alanı")
-    alan = st.slider("Alan yarı genişliği (m)", 1.5, 4.0, 2.0, 0.5)
-    k1, k2 = st.columns([3, 2])
-    k1.number_input("Enkaz düzeni (tohum)", 0, 99999, key="enkaz_tohum", help="0 varsayılan düzendir.")
-    k2.button("Rastgele", use_container_width=True, help="Yeni bir enkaz düzeni üretir.",
-              on_click=lambda: st.session_state.update(enkaz_tohum=random.randint(1, 99999)))
 
     st.header("Görünüm")
     kalite = st.select_slider("Görsel kalite", list(KALITE), value="Dengeli")
@@ -178,13 +189,13 @@ with st.sidebar:
 
 sis_arg = (ra, rn, sa, sn, f_khz, akim)
 sis = sistem_kur(*sis_arg)
-enkaz_tohum = int(st.session_state.enkaz_tohum)
-AYAR = (int(tohum), float(sure), float(egim), float(alan), enkaz_tohum)
+enkaz_k = (int(st.session_state.enkaz_tohum), e_tepe, e_yayilim, e_tsayi, e_tolcek, e_csayi, e_cderin, e_puruz, e_yogun)
+AYAR = (int(tohum), float(sure), float(egim), float(alan), enkaz_k)
 yor, ts, o = calistir(sen, sis_arg, *AYAR)
 st.markdown(
     "<div class='cipler'>" + "".join(f"<span>{m}</span>" for m in (
         f"Senaryo: {ad}", f"Metal: {seviye}", f"Alan: {2 * alan:.0f} × {2 * alan:.0f} m",
-        "Enkaz: varsayılan" if enkaz_tohum == 0 else f"Enkaz #{enkaz_tohum}", f"Kalite: {kalite}")) + "</div>",
+        "Enkaz: varsayılan" if enkaz_k == VARSAYILAN_ENKAZ else f"Enkaz: #{enkaz_k[0]}" if enkaz_k[0] else "Enkaz: özel", f"Kalite: {kalite}")) + "</div>",
     unsafe_allow_html=True)
 
 c = st.columns(5)
@@ -197,8 +208,6 @@ c[4].metric("Sensöre aktarılan enerji", f"{o['enerji_mj']:.0f} mJ")
 t1, tk, tj, tm, t2, t3, t4, t6, t5 = st.tabs([
     "Saha animasyonu", "Karşılaştırmalı animasyon", "Sinematik 3B", "Manyetik alan", "Zaman serisi",
     "Güvenilirlik haritaları", "Senaryo karşılaştırması", "Hipotez testleri", "Teori ve doğrulama"])
-
-# ------------------------------------------------------------------ saha
 with t1:
     fig_sahne = sahne_ciz(sen, sis_arg, *AYAR, kalite, kapsama_ac, kamera, kabuk_ac, efekt_ac)
     st.plotly_chart(fig_sahne, use_container_width=True)
@@ -230,8 +239,6 @@ with t1:
         if "video_bayt" in st.session_state:
             vb, vv = st.session_state["video_bayt"]
             d3.download_button(f"{vb.upper()} indir", vv, f"enkaz_link.{vb}", "image/gif" if vb == "gif" else "video/mp4")
-
-# ------------------------------------------------------------------ karşılaştırmalı animasyon
 with tk:
     st.markdown("Aynı enkaz, aynı rota, aynı anda: iki senaryo yan yana. Üstte iki sahne, altta SNR eğrileri.")
     sec = ["Özel (kenar çubuğu)"] + list(fz.SENARYOLAR)
@@ -243,8 +250,6 @@ with tk:
     st.plotly_chart(karsilastirma_ciz(al(sol), al(sag), sis_arg, *AYAR, kam_k), use_container_width=True)
     st.caption("Senaryolar farklı titreşim ve gürültüye sahip olduğu için robot izleri küçük farklarla ayrışır. "
                "Efektler (toz, su, kıvılcım) bu görünümde de çalışır.")
-
-# ------------------------------------------------------------------ sinematik 3B
 with tj:
     st.markdown("Three.js ile gölgeli, parlamalı ve fizik tabanlı malzemeli sinematik görünüm. Tarayıcıda gerçek zamanlı çalışır; "
                 "kamera modları, efektler, PNG ve WebM kaydı kendi düğmeleriyle gelir.")
@@ -252,8 +257,6 @@ with tj:
     st.components.v1.html(html3, height=780, scrolling=False)
     st.download_button("Sinematik sahneyi HTML olarak indir", html3, "enkaz_link_sinematik.html", "text/html")
     st.caption("Three.js kütüphanesi CDN'den yüklenir, bu yüzden internet bağlantısı gerekir. İndirilen dosya da aynı şekilde çalışır.")
-
-# ------------------------------------------------------------------ manyetik alan
 with tm:
     st.markdown("Robot bobininin manyetik alanı Biot–Savart yasasıyla sayısal olarak hesaplanır; "
                 "sensör ve robotu içeren düşey kesitte gösterilir.")
@@ -279,8 +282,6 @@ with tm:
     hk1.metric("Güvenli hücre oranı", f"%{100 * np.mean(durum_h == fz.GUVENLI):.1f}")
     hk1.caption("Yeşil kabuk güvenli, kırmızı kabuk kopma sınırıdır. Kabukların arası riskli bölgedir. Robot kabuğun içine girmeden güvenilir bağlantı kurulamaz.")
     hk2.plotly_chart(hacim_figuru(konum_h, snr_h, sis, sen, yor, yor["enkaz"]), use_container_width=True)
-
-# ------------------------------------------------------------------ zaman serisi
 with t2:
     t = ts["t"]
     f = make_subplots(rows=4, cols=1, shared_xaxes=True, vertical_spacing=0.04,
@@ -301,8 +302,6 @@ with t2:
     st.plotly_chart(f, use_container_width=True)
     st.caption("Arka plan şeridi anlık durumu gösterir. Güvenli: BER ≤ 10⁻⁴ ve alınan güç sensörün "
                "gereksinimini karşılıyor. Kopuk: BER > 10⁻². Kablo hiç kopmadığı halde bağlantı kırmızıya dönebilir.")
-
-# ------------------------------------------------------------------ haritalar
 with t3:
     sol, sag = st.columns(2)
     for kol, eksen, baslik, etiket in ((sol, "aci", "Mesafe – eğim", "Robot eğimi (°)"),
@@ -328,8 +327,6 @@ with t3:
     kol_.plotly_chart(b, use_container_width=True)
     st.caption("Beyaz çizgi verimin %1 seviyesidir. Haritalar sensör eksenindeki robotu varsayar; "
                "eğim ve kayma bağlantı alanını daraltır.")
-
-# ------------------------------------------------------------------ karşılaştırma
 with t4:
     tablo = karsilastir(sis_arg, *AYAR)
     st.dataframe(tablo, use_container_width=True, hide_index=True)
@@ -345,8 +342,6 @@ with t4:
                        xaxis_title="Güvenilir süre (%)", yaxis_title="Koşu", height=340, **GRAF)
     st.plotly_chart(hist, use_container_width=True)
     st.caption("Her koşuda titreşim ve artçı sarsıntı zamanları rastgele değişir; rota ve sensör aynı kalır.")
-
-# ------------------------------------------------------------------ hipotezler
 with t6:
     st.markdown(
         "<div class='hk' style='border-color:#c47a3d'><b>Araştırma sorusu</b><br>"
@@ -377,8 +372,6 @@ with t6:
         st.info("Reddedilen hipotez başarısızlık değildir: modelin hangi koşulda beklenen davranışı vermediğini "
                 "gösterir ve raporun Tartışma bölümünde yorumlanmalıdır.")
     st.download_button("Hipotez raporunu indir (.md)", hp.rapor_metni(sonuclar, ad), f"hipotez_raporu_{ad}.md")
-
-# ------------------------------------------------------------------ teori
 with t5:
     st.markdown("#### Model")
     st.markdown("Bobin çifti, **Neumann integrali** ile sayısal olarak çözülür. Mesafe, yanal kayma ve eğim "

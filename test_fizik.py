@@ -1,4 +1,4 @@
-"""Fizik çekirdeği testleri: python -m pytest -q"""
+"""Fizik çekirdeği testleri."""
 import numpy as np
 
 import fizik as fz
@@ -103,3 +103,19 @@ def test_sinematik_html_veri_icerir():
     yor = fz.yorunge(sen, 30, 0.1, 0, 20, 2.0)
     html = threejs.html_uret(s, sen, yor, fz.zaman_serisi(s, sen, yor), 2.0, kare=50)
     assert "three.min.js" in html and '"senaryo":"Sel"' in html and "__VERI__" not in html
+
+
+def test_enkaz_ayarlari_yuzeyi_degistirir():
+    taban = fz.enkaz_uret(0)
+    alcak = fz.enkaz_uret(0, 2.0, tepe=0.1)
+    cukurlu = fz.enkaz_uret(0, 2.0, cukur_sayisi=3, cukur_derinlik=0.2)
+    assert fz.yuzey(0.0, 0.0, alcak) < fz.yuzey(0.0, 0.0, taban)
+    cx, cy = cukurlu.cukurlar[0][:2]
+    assert fz.yuzey(cx, cy, cukurlu) < fz.yuzey(cx, cy, taban)
+    assert len(fz.enkaz_uret(0, 2.0, tepe_sayisi=10).tepeler) == 10
+
+
+def test_robot_paleti_mesh_tutarli():
+    import sahne
+    v = sahne._robot_govde(np.zeros(3), np.array([0, 0, 1.0]), np.array([1.0, 0, 0]))
+    assert len(v) == len(sahne._GOVDE_RENK) and sahne._GOVDE_YUZ.max() < len(v)

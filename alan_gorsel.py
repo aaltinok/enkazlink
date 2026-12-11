@@ -1,4 +1,4 @@
-"""Manyetik alan kesiti ve 3B güvenilirlik hacmi grafikleri."""
+"""Manyetik alan kesiti ve güvenilirlik hacmi grafikleri."""
 import numpy as np
 import plotly.graph_objects as go
 
@@ -17,7 +17,6 @@ def _halka_izdusum(sistem_bobin, merkez, normal, u, ns=72):
 
 
 def kesit_figuru(k, sistem, konum, normal, normal_sensor, enkaz, durum=None):
-    """Düşey kesitte |B| (µT, log), alan çizgileri, bobin izdüşümleri ve enkaz profili."""
     u = k["u"]
     logb = np.log10(np.maximum(k["B"] * 1e6, 1e-6))
     f = go.Figure()
@@ -52,7 +51,6 @@ def kesit_figuru(k, sistem, konum, normal, normal_sensor, enkaz, durum=None):
 
 
 def hacim_figuru(konum, snr, sistem, sen, yor, enkaz, yaricap=0.8):
-    """Sensör çevresinde güvenli ve kopuk SNR eşiklerinin 3B kabukları ve rota."""
     esik_g, esik_r = fz.snr_esigi_db(fz.BER_GUVENLI), fz.snr_esigi_db(fz.BER_RISKLI)
     f = go.Figure()
     for e, renk, op, ad in ((esik_g, RENK[0], 0.32, "Güvenli sınırı"), (esik_r, RENK[2], 0.16, "Kopma sınırı")):

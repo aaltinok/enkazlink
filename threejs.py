@@ -1,4 +1,4 @@
-"""Three.js ile gölgeli, parlamalı sinematik enkaz sahnesi (tek dosyalık HTML)."""
+"""Three.js ile sinematik sahne üreticisi."""
 import json
 
 import numpy as np
@@ -66,8 +66,8 @@ def veri_hazirla(sistem, sen, yor, ts, alan, kapsama=None, kare=240, yogunluk=1.
     alan_k = alan**2 / 1.5
     veri = dict(
         alan=float(alan), N=n_yer, H=_l(fz.yuzey(X, Y, e).ravel()),
-        parcalar=_parcalar(rng, int(14 * alan_k * yogunluk), alan, e), betonlar=BETAKLAR,
-        kirisler=_kirisler(rng, int(16 * sen.metal * alan_k * yogunluk), alan, e) if sen.metal > 0 else [],
+        parcalar=_parcalar(rng, int(14 * alan_k * yogunluk * e.yogunluk), alan, e), betonlar=BETAKLAR,
+        kirisler=_kirisler(rng, int(16 * sen.metal * alan_k * yogunluk * e.yogunluk), alan, e) if sen.metal > 0 else [],
         donatilar=_donatilar(rng, int(60 * sen.metal * alan_k), alan, e) if sen.metal > 0 else [],
         a=sistem.robot.yaricap, b=sistem.sensor.yaricap, nS=_l(yor["normal_sensor"]),
         senaryo=sen.ad, metal=sen.metal, renk=[RENK[0], RENK[1], RENK[2]], durum_adi=list(fz.DURUM_ADI),
@@ -129,7 +129,6 @@ const V = a => M(a[0], a[1], a[2]);
 const renk = D.renk.map(c => new THREE.Color(c));
 const A = D.alan, K = D.t.length;
 
-// ---- sahne, kamera, ışık
 const wrap = $('wrap');
 let W = wrap.clientWidth, Hh = wrap.clientHeight;
 const renderer = new THREE.WebGLRenderer({antialias: true, preserveDrawingBuffer: true});
@@ -157,7 +156,6 @@ scene.add(sun);
 const sensLight = new THREE.PointLight(0x3fb59b, 1.6, 1.4 * Math.max(A, 1));
 sensLight.position.set(0, 0.08, 0); scene.add(sensLight);
 
-// ---- arazi
 const N = D.N;
 function hAt(x, y) {
   let s = (x + A) / (2 * A) * (N - 1), t = (y + A) / (2 * A) * (N - 1);
@@ -194,7 +192,6 @@ if (D.kap) {
   scene.add(kapMesh);
 }
 
-// ---- enkaz parçaları, kirişler, donatı
 function yonlendir(mesh, c, e1, e2, n) {
   mesh.matrixAutoUpdate = false;
   mesh.matrix.makeBasis(V(e1), V(e2), V(n)).setPosition(V(c));
@@ -219,7 +216,6 @@ D.donatilar.forEach(yol => {
   }
 });
 
-// ---- sensör
 function etiketSprite(metin) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64; const g = c.getContext('2d');
   g.fillStyle = 'rgba(20,23,26,.8)'; g.fillRect(0, 0, 256, 64); g.fillStyle = '#f2efe8'; g.font = '28px sans-serif'; g.textAlign = 'center';
@@ -235,19 +231,31 @@ scene.add(led);
 const etiket = etiketSprite('Gömülü sensör'); etiket.position.set(0, 0.07, 0); scene.add(etiket);
 function xray(a) { [sensorMat, led.material].forEach(m => { m.depthTest = !a; m.needsUpdate = true; }); sensor.renderOrder = led.renderOrder = a ? 15 : 0; }
 
-// ---- robot
 const robot = new THREE.Group(); robot.matrixAutoUpdate = false;
 const sari = new THREE.MeshStandardMaterial({color: 0xe6b422, roughness: 0.45, metalness: 0.2}), koyu = new THREE.MeshStandardMaterial({color: 0x2c3136, roughness: 0.8});
 const parca = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = true; robot.add(o); return o; };
-parca(new THREE.BoxGeometry(0.26, 0.07, 0.16), sari, 0, 0.075, 0);
-parca(new THREE.BoxGeometry(0.30, 0.045, 0.05), koyu, 0, 0.035, 0.105); parca(new THREE.BoxGeometry(0.30, 0.045, 0.05), koyu, 0, 0.035, -0.105);
-parca(new THREE.BoxGeometry(0.10, 0.05, 0.08), new THREE.MeshStandardMaterial({color: 0x9aa4ad, metalness: 0.8, roughness: 0.3}), -0.03, 0.135, 0);
-const isikCubuk = parca(new THREE.SphereGeometry(0.014, 14, 10), new THREE.MeshStandardMaterial({emissive: renk[0], emissiveIntensity: 2.5, color: 0x111111}), 0.07, 0.17, 0);
+const gri = new THREE.MeshStandardMaterial({color: 0x9aa4ad, metalness: 0.8, roughness: 0.35}), siyah = new THREE.MeshStandardMaterial({color: 0x1c1f23, roughness: 0.9});
+parca(new THREE.BoxGeometry(0.26, 0.06, 0.15), sari, 0, 0.10, 0);
+parca(new THREE.BoxGeometry(0.10, 0.05, 0.08), gri, -0.03, 0.158, 0);
+function palet(z) {
+  const L = 0.30, r = 0.034, sh = new THREE.Shape();
+  sh.absarc(L / 2 - r, 0, r, -Math.PI / 2, Math.PI / 2, false);
+  sh.absarc(-L / 2 + r, 0, r, Math.PI / 2, Math.PI * 1.5, false);
+  sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, {depth: 0.05, bevelEnabled: false});
+  g.translate(0, 0.036, z - 0.025);
+  parca(g, koyu, 0, 0, 0);
+  const teker = rr => { const c = new THREE.CylinderGeometry(rr, rr, 0.058, 20); c.rotateX(Math.PI / 2); return c; };
+  [-0.09, -0.03, 0.03, 0.09].forEach(x => parca(teker(r * 0.8), gri, x, 0.036, z));
+  [-L / 2 + r, L / 2 - r].forEach(x => parca(teker(r * 0.95), gri, x, 0.036, z));
+  for (let i = 0; i < 9; i++) [-1, 1].forEach(t => parca(new THREE.BoxGeometry(0.012, 0.008, 0.052), siyah, -0.08 + 0.02 * i, 0.036 + t * (r + 0.003), z));
+}
+palet(0.105); palet(-0.105);
+const isikCubuk = parca(new THREE.SphereGeometry(0.014, 14, 10), new THREE.MeshStandardMaterial({emissive: renk[0], emissiveIntensity: 2.5, color: 0x111111}), 0.07, 0.195, 0);
 const bobin = new THREE.Mesh(new THREE.TorusGeometry(D.a, 0.008, 12, 72), new THREE.MeshStandardMaterial({color: 0xc47a3d, metalness: 0.9, roughness: 0.3}));
 bobin.rotation.x = Math.PI / 2; bobin.castShadow = true; robot.add(bobin);
 scene.add(robot);
 
-// ---- rota, alan çizgileri, bağlantı, halkalar
 const rotaPos = new Float32Array(K * 3), rotaCol = new Float32Array(K * 3);
 for (let i = 0; i < K; i++) { const p = V(D.konum[i]); rotaPos.set([p.x, p.y + 0.012, p.z], i * 3); const c = renk[D.durum[i]]; rotaCol.set([c.r, c.g, c.b], i * 3); }
 const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(rotaPos, 3)); rg.setAttribute('color', new THREE.BufferAttribute(rotaCol, 3));
@@ -267,7 +275,6 @@ const halkalar = [0, 1, 2].map(() => {
   const l = new THREE.LineLoop(g, new THREE.LineBasicMaterial({color: renk[0], transparent: true, toneMapped: false})); l.frustumCulled = false; scene.add(l); return l;
 });
 
-// ---- senaryo efektleri
 const efektGrup = new THREE.Group(); scene.add(efektGrup);
 let efektFn = null, su = null;
 function rnd(i) { const s = Math.sin(i * 127.1 + 311.7) * 43758.5453; return s - Math.floor(s); }
@@ -295,7 +302,6 @@ if (D.senaryo === 'Sel') {
     g.attributes.position.needsUpdate = true; };
 }
 
-// ---- durum ve çizim
 let f = 0, oynuyor = true, son = performance.now(), faz = 0;
 const ghud = $('hud'), cv = $('grafik'), cx = cv.getContext('2d');
 function enterp(arr, f) { const i = Math.floor(f), j = Math.min(i + 1, K - 1), t = f - i; return [arr[i], arr[j], t]; }
@@ -334,7 +340,6 @@ function grafik(i) {
   cx.fillStyle = '#c9c2b4'; cx.font = '11px sans-serif'; cx.fillText('SNR (dB)', 10, 12);
 }
 
-// ---- kamera kipleri
 const kamSel = $('kam');
 kamSel.onchange = () => {
   const m = kamSel.value;
@@ -349,14 +354,12 @@ function kameraGuncelle(p, f) {
     camera.position.lerp(new THREE.Vector3(1.2 * A * Math.cos(ang), 0.45 * A + 0.15 * A * Math.sin(2 * ang), 1.2 * A * Math.sin(ang)), 0.05); }
 }
 
-// ---- bloom
 let composer = null;
 try {
   composer = new THREE.EffectComposer(renderer); composer.addPass(new THREE.RenderPass(scene, camera));
   composer.addPass(new THREE.UnrealBloomPass(new THREE.Vector2(W, Hh), 0.5, 0.6, 0.85));
 } catch (e) { composer = null; }
 
-// ---- kontroller
 $('oynat').onclick = () => { oynuyor = !oynuyor; $('oynat').textContent = oynuyor ? 'Durdur' : 'Oynat'; };
 $('kay').oninput = e => { f = e.target.value / 1000 * (K - 1); };
 $('xray').onchange = e => xray(e.target.checked); xray(true);

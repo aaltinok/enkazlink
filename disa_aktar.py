@@ -1,4 +1,4 @@
-"""Animasyonları sunum için dışa aktarma: bağımsız HTML, PNG kare, GIF ve MP4."""
+"""Animasyonları HTML, PNG, GIF ve MP4 olarak dışa aktarma."""
 import io
 import os
 import tempfile
@@ -7,13 +7,11 @@ import plotly.graph_objects as go
 
 
 def html_bayt(fig):
-    """Animasyonlu, tek dosyalık HTML (Plotly CDN'den yüklenir)."""
     return fig.to_html(include_plotlyjs="cdn", full_html=True, auto_play=False,
                        config=dict(displaylogo=False)).encode("utf-8")
 
 
 def kare_figuru(fig, i, genislik=1280, yukseklik=720):
-    """Animasyonun i. karesini sabit bir şekil olarak kurar."""
     f = go.Figure(fig)
     kare = fig.frames[i]
     for ind, iz in zip(kare.traces, kare.data):
@@ -31,7 +29,6 @@ def kare_png(fig, i, genislik=1280, yukseklik=720):
 
 
 def animasyon_yaz(fig, bicim="gif", adim=3, fps=12, genislik=1280, yukseklik=720, ilerleme=None):
-    """Kareleri kaleido ile çizip GIF veya MP4 baytı döndürür (kaleido, imageio, imageio-ffmpeg gerekir)."""
     import imageio.v2 as imageio
     kareler = []
     secilen = list(range(0, len(fig.frames), max(1, adim)))
